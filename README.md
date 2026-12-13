@@ -45,7 +45,7 @@ Training details:
 ## Project structure
 
 ```
-Teeth_Segmentation_PyTorch/
+DentaSeg/
 ├── Dental_AI_Project/
 │   ├── Teeth_Segmentation_PyTorch.ipynb   # full notebook: data, training, evaluation
 │   ├── best_unet.pth                      # binary U-Net weights
@@ -63,8 +63,8 @@ Teeth_Segmentation_PyTorch/
 ## Run it
 
 ```bash
-git clone https://github.com/MarwaWaheed/Teeth_Segmentation_PyTorch.git
-cd Teeth_Segmentation_PyTorch
+git clone https://github.com/MarwaWaheed/DentaSeg.git
+cd DentaSeg
 pip install -r requirements.txt
 jupyter notebook Dental_AI_Project/Teeth_Segmentation_PyTorch.ipynb
 ```
