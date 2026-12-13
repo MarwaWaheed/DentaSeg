@@ -63,7 +63,7 @@ Teeth_Segmentation_PyTorch/
 ## Run it
 
 ```bash
-git clone https://github.com/<your-username>/Teeth_Segmentation_PyTorch.git
+git clone https://github.com/MarwaWaheed/Teeth_Segmentation_PyTorch.git
 cd Teeth_Segmentation_PyTorch
 pip install -r requirements.txt
 jupyter notebook Dental_AI_Project/Teeth_Segmentation_PyTorch.ipynb
