@@ -191,6 +191,13 @@
   .floaters svg{opacity:.35;filter:drop-shadow(0 2px 3px rgba(11,46,43,.25))}
   .logo svg{filter:drop-shadow(0 2px 4px rgba(11,95,89,.45))}
   .demo .vtag{color:#5eead4}
+  #out{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+  .busy{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;color:#d6fff8;font-weight:600;font-size:14px}
+  .busy[hidden],#out[hidden]{display:none}
+  .spin{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:#5eead4;animation:spin .8s linear infinite}
+  .drop.over{border-color:var(--accent);background:rgba(20,163,154,.08)}
+  .status{font-size:13px;color:var(--muted);text-align:center;min-height:18px}
+  .status.err{color:#c2410c}
 </style>
 </head>
 <body>
@@ -354,6 +361,8 @@
     <div class="panel">
       <div class="viewer">
         <svg id="xray" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice"></svg>
+        <canvas id="out" hidden></canvas>
+        <div class="busy" id="busy" hidden><div class="spin"></div><span id="busyTxt"></span></div>
         <div class="vtag" id="vtag">OVERLAY</div>
         <div class="scan" id="scan"></div>
       </div>
@@ -364,13 +373,15 @@
       </div>
     </div>
     <div class="panel side">
-      <div class="drop"><span class="ic">⬆</span><b data-t="up">Upload an X-ray</b><span data-t="upSub">PNG or JPG · panoramic view</span></div>
+      <input type="file" id="file" accept="image/*" hidden />
+      <div class="drop" id="drop" role="button" tabindex="0"><span class="ic">⬆</span><b data-t="up">Upload an X-ray</b><span data-t="upSub">PNG or JPG · panoramic view</span></div>
       <div><label class="r"><span data-t="opac">Mask opacity</span> <span id="opv">55%</span></label><input type="range" id="op" min="0" max="100" value="55"/></div>
       <div class="stats">
         <div class="stat"><div id="cnt">0</div><span data-t="found">Teeth found</span></div>
-        <div class="stat"><div>0.4s</div><span data-t="inf">Inference</span></div>
+        <div class="stat"><div id="ms">—</div><span data-t="inf">Inference</span></div>
       </div>
       <button class="btn primary" id="run" style="justify-content:center" data-t="runBtn">▶ Run segmentation</button>
+      <div class="status" id="status"></div>
     </div>
   </div>
 </div></section>
@@ -490,6 +501,7 @@ svg.appendChild(teethG); svg.appendChild(el('rect',{width:1000,height:500,filter
 let mode='overlay', op=.55;
 const cnt = document.getElementById('cnt');
 function render(){
+  if (result) { drawResult(); document.getElementById('vtag').textContent = LANG==='ar' ? AR[mode] : mode.toUpperCase(); return; }
   teethG.style.opacity = mode==='mask'?0:1;
   bgRect.style.fill = mode==='mask'?'#000':'';
   maskG.style.opacity = mode==='orig'?0:(mode==='mask'?1:op);
@@ -498,16 +510,122 @@ function render(){
 document.querySelectorAll('.seg').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg').forEach(x=>x.classList.remove('on'));b.classList.add('on');mode=b.dataset.m;render();});
 document.getElementById('op').oninput=e=>{op=e.target.value/100;document.getElementById('opv').textContent=e.target.value+'%';render();};
 function runSeg(){
+  if (result) return; // a real X-ray is shown: stop the sample animation
   const s=document.getElementById('scan'); s.classList.remove('run'); void s.offsetWidth; s.classList.add('run');
   maskPaths.forEach(p=>p.style.opacity=0); cnt.textContent=0;
   // teeth light up one by one, left-to-right
   const order = maskPaths.map((p,i)=>i).sort((a,b)=>(a%16)-(b%16));
-  order.forEach((i,k)=>setTimeout(()=>{maskPaths[i].style.opacity=1;cnt.textContent=k+1;},300+k*35));
+  order.forEach((i,k)=>setTimeout(()=>{ if(result) return; maskPaths[i].style.opacity=1;cnt.textContent=k+1;},300+k*35));
 }
-document.getElementById('run').onclick=runSeg;
+document.getElementById('run').onclick=()=> lastFile ? analyze(lastFile) : fileIn.click();
 render();
 new IntersectionObserver((es,o)=>{if(es[0].isIntersecting){runSeg();o.disconnect();}},{threshold:.4}).observe(svg);
-setInterval(()=>{ if(svg.getBoundingClientRect().top<innerHeight && svg.getBoundingClientRect().bottom>0) runSeg(); },7000);
+setInterval(()=>{ if(!result && svg.getBoundingClientRect().top<innerHeight && svg.getBoundingClientRect().bottom>0) runSeg(); },7000);
+/* ================= REAL MODEL (runs in the browser with ONNX Runtime Web) ================= */
+const ORT_VER = '1.20.1';
+const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
+const MODEL_URL = 'model/dentaseg.onnx';
+const IN_W = 512, IN_H = 256, NUM_CLASSES = 33, MIN_PIXELS = 40;
+const fileIn = document.getElementById('file'), drop = document.getElementById('drop');
+const outC = document.getElementById('out'), busy = document.getElementById('busy');
+const statusEl = document.getElementById('status');
+var session = null, result = null, lastFile = null; // var: render() runs before this line
+
+const T = (en, ar) => LANG === 'ar' ? ar : en;
+const setStatus = (msg, err) => { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); };
+const setBusy = msg => { busy.hidden = !msg; document.getElementById('busyTxt').textContent = msg || ''; };
+
+// one distinct color per tooth number (1-32)
+const PALETTE = [[0,0,0]];
+for (let c = 1; c < NUM_CLASSES; c++) {
+  const h = ((c - 1) * 137.508) % 360, s = .75, l = .55;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  PALETTE.push([f(0), f(8), f(4)]);
+}
+
+function loadScript(src) {
+  return new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); });
+}
+async function getSession() {
+  if (session) return session;
+  setBusy(T('Loading the AI model (first time only)…', 'بنحمّل موديل الذكاء الاصطناعي (أول مرة بس)…'));
+  if (!window.ort) await loadScript(ORT_BASE + 'ort.min.js');
+  ort.env.wasm.wasmPaths = ORT_BASE;
+  session = await ort.InferenceSession.create(MODEL_URL, { executionProviders: ['wasm'] });
+  return session;
+}
+
+async function analyze(file) {
+  if (!file || !file.type.startsWith('image/')) { setStatus(T('Please choose an image file (PNG or JPG).', 'اختار ملف صورة (PNG أو JPG).'), true); return; }
+  lastFile = file;
+  try {
+    const img = await createImageBitmap(file);
+    const sess = await getSession();
+    setBusy(T('Analyzing the X-ray…', 'بنحلل الأشعة…'));
+    await new Promise(r => setTimeout(r, 30)); // let the spinner paint
+
+    // preprocess exactly like training: grayscale, resize to 256x512, (x/255 - 0.5) / 0.5
+    const c = document.createElement('canvas'); c.width = IN_W; c.height = IN_H;
+    const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, IN_W, IN_H);
+    const px = cx.getImageData(0, 0, IN_W, IN_H).data;
+    const input = new Float32Array(IN_W * IN_H);
+    for (let i = 0; i < input.length; i++) {
+      const g = (px[i*4] * 299 + px[i*4+1] * 587 + px[i*4+2] * 114) / 1000;
+      input[i] = (g / 255 - 0.5) / 0.5;
+    }
+    const t0 = performance.now();
+    const out = await sess.run({ image: new ort.Tensor('float32', input, [1, 1, IN_H, IN_W]) });
+    const ms = performance.now() - t0;
+    const labels = out.labels.data;
+
+    // per-tooth area and centre (for the number labels)
+    const area = new Array(NUM_CLASSES).fill(0), sx = new Array(NUM_CLASSES).fill(0), sy = new Array(NUM_CLASSES).fill(0);
+    for (let y = 0; y < IN_H; y++) for (let x = 0; x < IN_W; x++) { const k = labels[y*IN_W + x]; if (k) { area[k]++; sx[k] += x; sy[k] += y; } }
+    const teeth = [];
+    for (let k = 1; k < NUM_CLASSES; k++) if (area[k] >= MIN_PIXELS) teeth.push({ k, x: sx[k] / area[k] / IN_W, y: sy[k] / area[k] / IN_H });
+
+    // color mask at model resolution
+    const mc = document.createElement('canvas'); mc.width = IN_W; mc.height = IN_H;
+    const mctx = mc.getContext('2d'), md = mctx.createImageData(IN_W, IN_H);
+    for (let i = 0; i < labels.length; i++) { const k = labels[i]; if (k && area[k] >= MIN_PIXELS) { const [r,g,b] = PALETTE[k]; md.data[i*4]=r; md.data[i*4+1]=g; md.data[i*4+2]=b; md.data[i*4+3]=255; } }
+    mctx.putImageData(md, 0, 0);
+
+    result = { img, mask: mc, teeth, ms };
+    svg.style.display = 'none'; outC.hidden = false;
+    const scan = document.getElementById('scan'); scan.classList.remove('run'); void scan.offsetWidth; scan.classList.add('run');
+    render();
+    cnt.textContent = teeth.length;
+    document.getElementById('ms').textContent = ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(1) + 's';
+    setStatus(T(`Done: ${teeth.length} teeth found.`, `خلصنا: لقينا ${teeth.length} سنة.`));
+  } catch (e) {
+    console.error(e);
+    setStatus(T('Something went wrong while analyzing. Please try another image.', 'حصلت مشكلة في التحليل. جرّب صورة تانية.'), true);
+  } finally { setBusy(null); }
+}
+
+function drawResult() {
+  const { img, mask, teeth } = result;
+  const W = Math.min(img.width, 1600), H = Math.round(W * img.height / img.width);
+  outC.width = W; outC.height = H;
+  const g = outC.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  if (mode === 'mask') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); } else g.drawImage(img, 0, 0, W, H);
+  if (mode !== 'orig') {
+    g.globalAlpha = mode === 'mask' ? 1 : op; g.drawImage(mask, 0, 0, W, H); g.globalAlpha = 1;
+    const fs = Math.max(11, Math.round(W / 70));
+    g.font = `700 ${fs}px Inter, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = Math.max(2, fs / 5); g.strokeStyle = 'rgba(0,0,0,.75)'; g.fillStyle = '#fff';
+    teeth.forEach(t => { g.strokeText(t.k, t.x * W, t.y * H); g.fillText(t.k, t.x * W, t.y * H); });
+  }
+}
+
+drop.onclick = () => fileIn.click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
+fileIn.onchange = () => { if (fileIn.files[0]) analyze(fileIn.files[0]); fileIn.value = ''; };
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) analyze(f); });
 applyLang();
 </script>
 </body>

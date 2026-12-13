@@ -2,6 +2,8 @@
 
 **DentaSeg** is a deep-learning project that reads **panoramic dental X-rays** and outlines every tooth, pixel by pixel, using a **U-Net** built in **PyTorch**.
 
+🌐 **Live demo:** https://dentaseg.vercel.app. Upload a panoramic X-ray and the model runs right in your browser (ONNX Runtime Web), so no image ever leaves your computer.
+
 It has two models:
 
 | Model | What it does | Test Dice | Test IoU |
@@ -55,7 +57,9 @@ DentaSeg/
 │   ├── results.json
 │   ├── classification_report.csv
 │   └── *.png                              # result figures
+├── scripts/export_onnx.py                # converts the multiclass model to ONNX for the website
 ├── website/                               # project website (deployed on Vercel)
+│   └── model/dentaseg.onnx                # the multiclass model, run in the browser
 ├── requirements.txt
 └── README.md
 ```
