@@ -2,113 +2,154 @@
 
 # 🦷 DentaSeg
 
-### Your AI assistant for reading dental X-rays
+**AI-powered teeth segmentation and numbering for panoramic dental X-rays**
 
-**Finds, segments and numbers every tooth (1–32) in panoramic dental X-rays, with a U-Net built in PyTorch.**
-
-[![Live demo](https://img.shields.io/badge/Live%20demo-dentaseg.vercel.app-14a39a?style=for-the-badge&logo=vercel&logoColor=white)](https://dentaseg.vercel.app)
+[Live Demo](https://dentaseg.vercel.app) · [Notebook](Dental_AI_Project/Teeth_Segmentation_PyTorch.ipynb) · [العربية](README.ar.md)
 
 ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
-![U-Net](https://img.shields.io/badge/Model-U--Net-0b5f59?style=flat-square)
-![ONNX](https://img.shields.io/badge/ONNX%20Runtime%20Web-005CED?style=flat-square&logo=onnx&logoColor=white)
-![Dice](https://img.shields.io/badge/Dice-0.914-14a39a?style=flat-square)
-![IoU](https://img.shields.io/badge/IoU-0.843-14a39a?style=flat-square)
-![Languages](https://img.shields.io/badge/Website-العربية%20%7C%20English-0b5f59?style=flat-square)
-
-<a href="https://dentaseg.vercel.app"><img src="docs/website.jpg" alt="DentaSeg website" width="820"></a>
+![ONNX](https://img.shields.io/badge/ONNX-005CED?style=flat-square&logo=onnx&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?style=flat-square&logo=vercel&logoColor=white)
 
 </div>
 
+<p align="center">
+  <a href="https://dentaseg.vercel.app"><img src="docs/website.jpg" alt="DentaSeg website" width="800"></a>
+</p>
+
 ---
 
-## ✨ What it does
+## Table of Contents
 
-Upload a panoramic dental X-ray to the **[live website](https://dentaseg.vercel.app)** and DentaSeg:
+1. [Overview](#overview)
+2. [Results](#results)
+3. [Model](#model)
+4. [Project Structure](#project-structure)
+5. [Getting Started](#getting-started)
+6. [Dataset](#dataset)
+7. [Disclaimer](#disclaimer)
 
-1. 📤 **Takes your X-ray.** Drag it in or click to upload.
-2. 🧠 **Analyzes it with AI.** The trained U-Net runs right inside your browser.
-3. 🦷 **Shows the result.** Every tooth is outlined, colored and numbered from 1 to 32.
+---
 
-🔒 **Private by design:** the model runs on your own device with ONNX Runtime Web, so your X-ray is never uploaded to a server.
+## Overview
 
-> **بالعربي:** DentaSeg مشروع ذكاء اصطناعي بيقرا أشعة البانوراما للأسنان، ويحدد كل سنة لوحدها ويلوّنها ويرقّمها من 1 لـ 32. ده بيساعد دكاترة وطلبة الأسنان يقروا الأشعة أسرع، ويتابعوا الحالات، ويخططوا للعلاج زي الزرعات والتيجان. جرّبه على **[dentaseg.vercel.app](https://dentaseg.vercel.app)**، والموقع بالعربي والإنجليزي.
+DentaSeg reads a panoramic dental X-ray and outlines every tooth. Each tooth gets its own color and its number from 1 to 32.
 
-## 📊 Results
+**How to use it**
 
-Scores on the held-out test set (15% of the data):
+| Step | What happens |
+|:---:|---|
+| 1 | Upload a panoramic X-ray on the [website](https://dentaseg.vercel.app). |
+| 2 | The model analyzes it inside your browser. |
+| 3 | Every tooth appears colored and numbered. |
 
-| Model | What it does | Dice | IoU |
+**Features**
+
+- Segments and numbers all 32 teeth.
+- Runs in the browser, so the X-ray never leaves your device.
+- Website in Arabic and English.
+
+---
+
+## Results
+
+Evaluated on the test set (15% of the data).
+
+| Model | Task | Dice | IoU |
 |---|---|:---:|:---:|
-| **Binary U-Net** | Separates teeth from background | **0.914** | **0.843** |
-| **Multiclass U-Net** | Finds each tooth and gives it its number (1–32) | **0.880** | **0.786** |
+| Binary U-Net | Teeth vs. background | **0.914** | **0.843** |
+| Multiclass U-Net | Tooth numbering (1–32) | **0.880** | **0.786** |
 
-Per-tooth precision, recall, Dice and IoU are in [`classification_report.csv`](Dental_AI_Project/classification_report.csv).
+### Segmentation
 
-<table>
-  <tr>
-    <td align="center"><b>Segmentation</b><br><img src="Dental_AI_Project/segmentation_results.png" width="400"></td>
-    <td align="center"><b>Tooth numbering</b><br><img src="Dental_AI_Project/tooth_numbering.png" width="400"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Training curves</b><br><img src="Dental_AI_Project/training_curves.png" width="400"></td>
-    <td align="center"><b>Confusion matrix</b><br><img src="Dental_AI_Project/confusion_matrix.png" width="400"></td>
-  </tr>
-</table>
+<img src="Dental_AI_Project/segmentation_results.png" alt="Segmentation results" width="800">
 
-## 🧠 How the model works
+### Tooth Numbering
 
-- **Input:** a grayscale panoramic X-ray, resized to 256 × 512 and normalized.
-- **Architecture:** U-Net with a 4-level encoder (32 → 256 channels), a 512-channel bottleneck, and a decoder with skip connections.
-- **Binary model:** BCE + Dice loss, Adam (lr 1e-3), 30 epochs, augmented with rotation and brightness/contrast.
-- **Multiclass model:** transfer learning from the binary model, with the output layer replaced by 33 classes (32 teeth + background). Trained with cross-entropy, Adam (lr 1e-4), 30 epochs.
-- **Data split:** 70% train · 15% validation · 15% test.
-- **On the website:** the multiclass model is exported to ONNX ([`scripts/export_onnx.py`](scripts/export_onnx.py)). Its output matches PyTorch pixel for pixel.
+<img src="Dental_AI_Project/tooth_numbering.png" alt="Tooth numbering" width="800">
 
-## 📁 Project structure
+### Training Curves
+
+<img src="Dental_AI_Project/training_curves.png" alt="Training curves" width="800">
+
+<details>
+<summary><b>Confusion matrix and per-tooth scores</b></summary>
+<br>
+<img src="Dental_AI_Project/confusion_matrix.png" alt="Confusion matrix" width="700">
+
+Per-tooth precision, recall, Dice and IoU are in [classification_report.csv](Dental_AI_Project/classification_report.csv).
+</details>
+
+---
+
+## Model
+
+| | Binary U-Net | Multiclass U-Net |
+|---|---|---|
+| **Input** | Grayscale X-ray, 256 × 512 | Grayscale X-ray, 256 × 512 |
+| **Output** | Tooth / background | 33 classes (32 teeth + background) |
+| **Loss** | BCE + Dice | Cross-entropy |
+| **Optimizer** | Adam, lr 1e-3 | Adam, lr 1e-4 |
+| **Epochs** | 30 | 30 |
+| **Starts from** | Scratch | The binary model (transfer learning) |
+
+- **Architecture:** U-Net with 4 encoder levels (32 → 256 channels), a 512-channel bottleneck and a decoder with skip connections.
+- **Data split:** 70% train, 15% validation, 15% test.
+- **Website:** the multiclass model is exported to ONNX with [export_onnx.py](scripts/export_onnx.py). Its output matches PyTorch exactly.
+
+---
+
+## Project Structure
 
 ```
 DentaSeg/
-├── Dental_AI_Project/
-│   ├── Teeth_Segmentation_PyTorch.ipynb   # full notebook: data, training, evaluation
-│   ├── best_unet.pth                      # binary U-Net weights
-│   ├── best_multiclass_unet.pth           # multiclass U-Net weights
-│   ├── final_dental_ai_model.pth          # multiclass model + config (classes, image size, normalization)
-│   ├── class_mapping.json · results.json · classification_report.csv
-│   └── *.png                              # result figures
-├── scripts/export_onnx.py                 # converts the multiclass model to ONNX for the website
-├── website/                               # the website, deployed on Vercel
-│   ├── index.html
-│   └── model/dentaseg.onnx                # the multiclass model, run in the browser
-├── docs/website.jpg
+├── Dental_AI_Project/        Notebook, trained models and result figures
+├── scripts/export_onnx.py    Converts the model for the website
+├── website/                  Website (deployed on Vercel)
+│   └── model/dentaseg.onnx   Model used by the website
+├── docs/                     README images
 └── requirements.txt
 ```
 
-## 🚀 Run it yourself
+---
+
+## Getting Started
+
+**1. Clone and install**
 
 ```bash
 git clone https://github.com/MarwaWaheed/DentaSeg.git
 cd DentaSeg
 pip install -r requirements.txt
+```
 
-# train / evaluate (written for Google Colab with a GPU; downloads the dataset with kagglehub)
-jupyter notebook Dental_AI_Project/Teeth_Segmentation_PyTorch.ipynb
+**2. Train and evaluate**
 
-# rebuild the model used by the website
-pip install onnx
-python scripts/export_onnx.py
+Open [Teeth_Segmentation_PyTorch.ipynb](Dental_AI_Project/Teeth_Segmentation_PyTorch.ipynb) in Google Colab with a GPU. It downloads the dataset automatically.
 
-# preview the website locally
+**3. Run the website locally**
+
+```bash
 python -m http.server 8000 --directory website
 ```
 
-## 📚 Dataset
-
-[Teeth Segmentation on Dental X-ray Images](https://www.kaggle.com/datasets/humansintheloop/teeth-segmentation-on-dental-x-ray-images) by Humans in the Loop, on Kaggle.
-
-## ⚠️ Disclaimer
-
-DentaSeg is a research and learning project. It is **not** a medical device and must not be used for diagnosis.
+Then open http://localhost:8000.
 
 ---
 
-<div align="center">Made with 🦷 and PyTorch by <a href="https://github.com/MarwaWaheed">Marwa Waheed</a></div>
+## Dataset
+
+[Teeth Segmentation on Dental X-ray Images](https://www.kaggle.com/datasets/humansintheloop/teeth-segmentation-on-dental-x-ray-images) by Humans in the Loop (Kaggle).
+
+---
+
+## Disclaimer
+
+DentaSeg is a learning and research project. It is not a medical device and should not be used for diagnosis.
+
+---
+
+<div align="center">
+
+Made by [Marwa Waheed](https://github.com/MarwaWaheed)
+
+</div>
